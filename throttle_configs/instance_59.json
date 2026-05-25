@@ -1,0 +1,1 @@
+{"enabled": false, "upload_kbps": 10, "download_kbps": 10, "packet_loss_enabled": false, "upload_loss_rate": 0.0, "download_loss_rate": 0.0, "shape_tick_ms": 50, "shape_burst_kb": 0}

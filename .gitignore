@@ -7,13 +7,10 @@ __pycache__/
 *.so
 
 # Django
-*.log
-db.sqlite3
 staticfiles/
 media/
 
 # Environment
-.env
 .venv
 venv/
 ENV/
@@ -26,15 +23,6 @@ ENV/
 # Flows (keep directory structure)
 flows/*.mitm
 flows/*.har
-
-# Throttle configs
-throttle_configs/
-
-# Per-instance mitmproxy config
-.mitmproxy_conf/
-
-# Logs
-logs/*.log
 
 # OS
 .DS_Store
