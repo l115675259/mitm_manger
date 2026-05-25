@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>控制台 - Mitmproxy 管理平台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    {% load custom_filters %}
+    <style>
+        body { background: #f0f2f5; }
+        .instance-card { transition: all 0.2s; }
+        .instance-card:hover { box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+        .status-running { background: #28a745; }
+        .status-stopped { background: #6c757d; }
+        .status-starting { background: #ffc107; }
+        .status-error { background: #dc3545; }
+        .hero-section { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px 0; margin-bottom: 20px; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container">
+            <a class="navbar-brand" href="{% url 'dashboard' %}">Mitmproxy 管理平台</a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="{% url 'certificate' %}"><i class="bi bi-award"></i> 证书安装</a>
+                <span class="nav-link text-light">{{ user.username }}</span>
+                <a class="nav-link" href="{% url 'logout' %}">退出</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="hero-section">
+        <div class="container">
+            <h4>代理实例管理</h4>
+            <p class="mb-0 opacity-75">为每个用户分配独立代理环境，支持批量抓包及弱网分析</p>
+        </div>
+    </div>
+
+    <div class="container pb-5">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5>我的实例</h5>
+            <form method="post" action="{% url 'create_instance' %}" class="d-flex gap-2">
+                {% csrf_token %}
+                <input type="text" name="name" class="form-control form-control-sm" placeholder="实例名称" style="width:160px">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-plus-lg"></i> 创建实例</button>
+            </form>
+        </div>
+
+        {% if instances %}
+        <div class="row">
+            {% for instance in instances %}
+            <div class="col-md-6 col-lg-4 mb-3">
+                <div class="card instance-card">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <h6 class="card-title mb-0">{{ instance.name }}</h6>
+                            <span class="badge {% if instance.status == 'running' %}bg-success{% elif instance.status == 'error' %}bg-danger{% elif instance.status == 'starting' %}bg-warning{% else %}bg-secondary{% endif %}">
+                                {{ instance.get_status_display }}
+                            </span>
+                        </div>
+
+                        <div class="small text-muted mb-2">
+                            <div><i class="bi bi-hdd-network"></i> 代理端口: <code>{{ instance.proxy_port }}</code></div>
+                            <div><i class="bi bi-globe"></i> 证书页面: <code>mitm.it</code></div>
+                            {% if instance.status == 'running' %}
+                            <div><i class="bi bi-cpu"></i> PID: {{ instance.process_pid }}</div>
+                            {% endif %}
+                            <div><i class="bi bi-file-earmark"></i> 流量: {{ instance.get_flow_size_mb|floatformat:2 }} MB</div>
+                            <div><i class="bi bi-clock"></i> 创建: {{ instance.created_at|date:"m-d H:i" }}</div>
+                        </div>
+
+                        <div class="d-flex gap-1 flex-wrap">
+                            {% if instance.status == 'running' %}
+                            <form method="post" action="{% url 'stop_instance' instance.id %}" class="d-inline">
+                                {% csrf_token %}<button class="btn btn-outline-danger btn-sm" title="停止"><i class="bi bi-stop-fill"></i> 停止</button>
+                            </form>
+                            <form method="post" action="{% url 'restart_instance' instance.id %}" class="d-inline">
+                                {% csrf_token %}<button class="btn btn-outline-warning btn-sm" title="重启"><i class="bi bi-arrow-clockwise"></i> 重启</button>
+                            </form>
+                            {% else %}
+                            <form method="post" action="{% url 'start_instance' instance.id %}" class="d-inline">
+                                {% csrf_token %}<button class="btn btn-success btn-sm" title="启动"><i class="bi bi-play-fill"></i> 启动</button>
+                            </form>
+                            {% endif %}
+                            <a href="{% url 'view_flows' instance.id %}" class="btn btn-outline-primary btn-sm {% if instance.status != 'running' and instance.get_flow_size_mb == 0 %}disabled{% endif %}" title="查看流量"><i class="bi bi-list-ul"></i> 流量</a>
+                            <a href="{% url 'certificate_for_instance' instance.id %}" class="btn btn-outline-info btn-sm" title="证书引导"><i class="bi bi-award"></i> 证书</a>
+                            <form method="post" action="{% url 'delete_instance' instance.id %}" class="d-inline" onsubmit="return confirm('确定删除实例 {{ instance.name }}？流量数据将丢失！')">
+                                {% csrf_token %}<button class="btn btn-outline-secondary btn-sm" title="删除"><i class="bi bi-trash"></i></button>
+                            </form>
+                        </div>
+
+                        {% if instance.status == 'running' %}
+                        <div class="mt-2 p-2 bg-light rounded small">
+                            <strong>手机代理设置:</strong> 服务器 <code id="server-ip">本机IP</code>:<code>{{ instance.proxy_port }}</code>
+                        </div>
+                        {% endif %}
+
+                        {% if instance.status == 'running' %}
+                        <div class="mt-2 p-2 bg-light rounded small throttle-panel">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <strong><i class="bi bi-speedometer2"></i> 带宽限制</strong>
+                                <div class="form-check form-switch d-inline-block m-0">
+                                    <input class="form-check-input throttle-toggle" type="checkbox" data-instance-id="{{ instance.id }}" {% if instance.throttle_enabled %}checked{% endif %}>
+                                </div>
+                            </div>
+                            <div class="throttle-rate-control" style="{% if not instance.throttle_enabled %}opacity:0.5;pointer-events:none{% endif %}">
+                                <div class="d-flex align-items-center gap-1 mb-1">
+                                    <span class="text-muted" style="width:16px">↑</span>
+                                    <input type="number" class="form-control form-control-sm throttle-upload-input" style="width:80px" min="0" max="1048576" step="10" value="{{ instance.throttle_upload_kbps|default:0 }}" data-instance-id="{{ instance.id }}">
+                                    <span class="text-muted" style="width:32px">Kbps</span>
+                                    <span class="text-muted" style="width:16px">↓</span>
+                                    <input type="number" class="form-control form-control-sm throttle-download-input" style="width:80px" min="0" max="1048576" step="10" value="{{ instance.throttle_download_kbps|default:0 }}" data-instance-id="{{ instance.id }}">
+                                    <span class="text-muted" style="width:32px">Kbps</span>
+                                </div>
+                            </div>
+
+                            <div class="d-flex justify-content-between align-items-center mt-2 mb-1">
+                                <strong><i class="bi bi-dice-3"></i> 丢包模拟</strong>
+                                <div class="form-check form-switch d-inline-block m-0">
+                                    <input class="form-check-input loss-toggle" type="checkbox" data-instance-id="{{ instance.id }}" {% if instance.packet_loss_enabled %}checked{% endif %}>
+                                </div>
+                            </div>
+                            <div class="loss-rate-control" style="{% if not instance.packet_loss_enabled %}opacity:0.5;pointer-events:none{% endif %}">
+                                <div class="d-flex align-items-center gap-1 mb-1">
+                                    <span class="text-muted" style="width:16px">↑</span>
+                                    <input type="number" class="form-control form-control-sm loss-upload-input" style="width:65px" min="0" max="100" step="1" value="{{ instance.upload_loss_rate|mul:100|floatformat:2|default:'0.00' }}" data-instance-id="{{ instance.id }}">
+                                    <span class="text-muted" style="width:12px">%</span>
+                                    <span class="text-muted" style="width:16px">↓</span>
+                                    <input type="number" class="form-control form-control-sm loss-download-input" style="width:65px" min="0" max="100" step="1" value="{{ instance.download_loss_rate|mul:100|floatformat:2|default:'0.00' }}" data-instance-id="{{ instance.id }}">
+                                    <span class="text-muted" style="width:12px">%</span>
+                                </div>
+                            </div>
+
+                            <div class="d-flex gap-1 mt-2">
+                                <button class="btn btn-sm btn-outline-primary flex-grow-1 throttle-apply-btn" data-instance-id="{{ instance.id }}"><i class="bi bi-check-lg"></i> 应用弱网配置</button>
+                                <button class="btn btn-sm btn-outline-secondary log-btn" data-instance-id="{{ instance.id }}"><i class="bi bi-terminal"></i> 日志</button>
+                            </div>
+                            <div class="small text-muted mt-1 throttle-status" data-instance-id="{{ instance.id }}">
+                                {% if instance.throttle_enabled %}
+                                BW: ↑{{ instance.throttle_upload_kbps }}/↓{{ instance.throttle_download_kbps }} Kbps
+                                {% else %}带宽未限制{% endif %}
+                                {% if instance.packet_loss_enabled %}
+                                | Loss: ↑{{ instance.upload_loss_rate|floatformat:1 }}/↓{{ instance.download_loss_rate|floatformat:1 }}%
+                                {% endif %}
+                            </div>
+                            <div class="throttle-progress mt-1" data-instance-id="{{ instance.id }}" style="display:none">
+                                <div class="d-flex justify-content-between small">
+                                    <span class="throttle-progress-url text-truncate" style="max-width:180px"></span>
+                                    <span class="throttle-progress-pct fw-bold"></span>
+                                </div>
+                                <div class="progress" style="height:4px">
+                                    <div class="progress-bar progress-bar-striped progress-bar-animated" style="width:0%"></div>
+                                </div>
+                                <div class="d-flex justify-content-between small text-muted">
+                                    <span class="throttle-progress-rate"></span>
+                                    <span class="throttle-progress-loss"></span>
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="text-center py-5 text-muted">
+            <i class="bi bi-inbox" style="font-size: 3rem;"></i>
+            <p class="mt-2">还没有代理实例，点击上方「创建实例」开始</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <script>
+    (function() {
+        var ipEls = document.querySelectorAll('#server-ip');
+        try {
+            var pc = new RTCPeerConnection({iceServers: []});
+            pc.createDataChannel('');
+            pc.createOffer().then(function(d) { pc.setLocalDescription(d); });
+            pc.onicecandidate = function(e) {
+                if (!e.candidate) return;
+                var ip = e.candidate.candidate.split(' ')[4];
+                if (ip && ip.match(/^192\.168\.|^10\.|^172\.(1[6-9]|2[0-9]|3[01])\./)) {
+                    ipEls.forEach(function(el) { el.textContent = ip; });
+                    pc.close();
+                }
+            };
+        } catch(e) { ipEls.forEach(function(el) { el.textContent = '本机IP'; }); }
+    })();
+
+    function getCookie(name) {
+        var v = '; ' + document.cookie;
+        var parts = v.split('; ' + name + '=');
+        return parts.length === 2 ? parts.pop().split(';').shift() : '';
+    }
+
+    function updateStatusText(el, data) {
+        var parts = [];
+        parts.push(data.throttle_enabled ? 'BW: ↑' + data.throttle_upload_kbps + '/↓' + data.throttle_download_kbps + ' Kbps' : '带宽未限制');
+        if (data.packet_loss_enabled) parts.push('Loss: ↑' + (data.upload_loss_rate * 100).toFixed(1) + '%/↓' + (data.download_loss_rate * 100).toFixed(1) + '%');
+        el.textContent = parts.join(' | ');
+    }
+
+    function getPayload(panel) {
+        return {
+            enabled: panel.querySelector('.throttle-toggle').checked,
+            upload_kbps: parseInt(panel.querySelector('.throttle-upload-input').value) || 0,
+            download_kbps: parseInt(panel.querySelector('.throttle-download-input').value) || 0,
+            packet_loss_enabled: panel.querySelector('.loss-toggle').checked,
+            upload_loss_rate: parseFloat(panel.querySelector('.loss-upload-input').value) / 100 || 0,
+            download_loss_rate: parseFloat(panel.querySelector('.loss-download-input').value) / 100 || 0,
+        };
+    }
+
+    function applyUI(panel, data) {
+        panel.querySelector('.throttle-rate-control').style.opacity = data.throttle_enabled ? '1' : '0.5';
+        panel.querySelector('.throttle-rate-control').style.pointerEvents = data.throttle_enabled ? 'auto' : 'none';
+        panel.querySelector('.loss-rate-control').style.opacity = data.packet_loss_enabled ? '1' : '0.5';
+        panel.querySelector('.loss-rate-control').style.pointerEvents = data.packet_loss_enabled ? 'auto' : 'none';
+        panel.querySelector('.throttle-upload-input').value = data.throttle_upload_kbps;
+        panel.querySelector('.throttle-download-input').value = data.throttle_download_kbps;
+        panel.querySelector('.loss-upload-input').value = (data.upload_loss_rate * 100).toFixed(2);
+        panel.querySelector('.loss-download-input').value = (data.download_loss_rate * 100).toFixed(2);
+        updateStatusText(panel.querySelector('.throttle-status'), data);
+    }
+
+    // Toggle switches: submit immediately
+    document.querySelectorAll('.throttle-toggle').forEach(function(t) {
+        t.addEventListener('change', function() {
+            var p = this.closest('.throttle-panel');
+            var d = getPayload(p);
+            fetch('/instance/' + this.dataset.instanceId + '/throttle/set/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                body: JSON.stringify(d),
+            }).then(function(r) { return r.json(); })
+              .then(function(d) { if (d.success) applyUI(p, d); });
+        });
+    });
+
+    document.querySelectorAll('.loss-toggle').forEach(function(t) {
+        t.addEventListener('change', function() {
+            var p = this.closest('.throttle-panel');
+            var d = getPayload(p);
+            fetch('/instance/' + this.dataset.instanceId + '/throttle/set/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                body: JSON.stringify(d),
+            }).then(function(r) { return r.json(); })
+              .then(function(d) { if (d.success) applyUI(p, d); });
+        });
+    });
+
+    document.querySelectorAll('.throttle-apply-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            var p = this.closest('.throttle-panel');
+            var d = getPayload(p);
+            var self = this, orig = self.innerHTML;
+            self.disabled = true; self.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+            fetch('/instance/' + this.dataset.instanceId + '/throttle/set/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                body: JSON.stringify(d),
+            }).then(function(r) { return r.json(); })
+              .then(function(d) { if (d.success) applyUI(p, d); })
+              .finally(function() { self.disabled = false; self.innerHTML = orig; });
+        });
+    });
+
+    // Progress polling every 3 seconds
+    setInterval(function() {
+        document.querySelectorAll('.throttle-progress').forEach(function(el) {
+            var id = el.dataset.instanceId;
+            fetch('/instance/' + id + '/throttle/status/')
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    if (d.active) {
+                        el.style.display = 'block';
+                        el.querySelector('.throttle-progress-url').textContent = (d.direction === 'REQUEST' ? '↑' : '↓') + ' ' + (d.url || '').substring(0, 60);
+                        el.querySelector('.throttle-progress-pct').textContent = d.progress_pct + '%';
+                        el.querySelector('.progress-bar').style.width = d.progress_pct + '%';
+                        el.querySelector('.throttle-progress-rate').textContent = d.effective_kbps + ' / ' + d.current_kbps + ' Kbps';
+                        el.querySelector('.throttle-progress-loss').textContent = '丢包 ' + (d.loss_rate * 100).toFixed(1) + '% (' + d.packets_dropped + '/' + d.packets_total + ')';
+                    } else { el.style.display = 'none'; }
+                }).catch(function() {});
+        });
+    }, 3000);
+
+    // Log modal
+    var actLog = null, logTmr = null;
+    document.querySelectorAll('.log-btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            actLog = this.dataset.instanceId;
+            document.getElementById('logModalLabel').textContent = '实例日志 #' + actLog;
+            document.getElementById('logContent').textContent = '加载中...';
+            (new bootstrap.Modal(document.getElementById('logModal'))).show();
+            loadLog(); logTmr = setInterval(loadLog, 3000);
+        });
+    });
+    document.getElementById('logModal').addEventListener('hidden.bs.modal', function() {
+        actLog = null; if (logTmr) { clearInterval(logTmr); logTmr = null; }
+    });
+    document.getElementById('logRefreshBtn').addEventListener('click', loadLog);
+    function loadLog() {
+        if (!actLog) return;
+        fetch('/instance/' + actLog + '/log/?lines=200')
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                var el = document.getElementById('logContent');
+                if (d.error) { el.textContent = 'Error: ' + d.error; return; }
+                el.textContent = d.lines.join('\n') || '(暂无日志)';
+                document.getElementById('logInfo').textContent = d.total_lines + ' 行 | ' + d.size_kb + ' KB';
+                el.scrollTop = el.scrollHeight;
+            }).catch(function(e) { document.getElementById('logContent').textContent = '加载失败: ' + e; });
+    }
+    </script>
+
+    <div class="modal fade" id="logModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h6 class="modal-title" id="logModalLabel">实例日志</h6>
+                    <small id="logInfo" class="text-muted ms-2"></small>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-dark text-light p-2" style="font-family:monospace;font-size:12px;max-height:70vh">
+                    <pre id="logContent" class="m-0" style="white-space:pre-wrap;word-break:break-all"></pre>
+                </div>
+                <div class="modal-footer py-1">
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="logRefreshBtn"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+                    <small class="text-muted">每 3 秒自动刷新</small>
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">关闭</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>流量分析 - Mitmproxy 管理平台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: #f0f2f5; }
+        .flow-table th { position: sticky; top: 0; background: white; z-index: 1; }
+        .flow-row { cursor: pointer; transition: background 0.15s; }
+        .flow-row:hover { background: #e8f0fe !important; }
+        .method-badge { min-width: 55px; text-align: center; font-size: 0.75rem; }
+        .method-GET { background: #61affe; color: white; }
+        .method-POST { background: #49cc90; color: white; }
+        .method-PUT { background: #fca130; color: white; }
+        .method-DELETE { background: #f93e3e; color: white; }
+        .method-PATCH { background: #50e3c2; color: white; }
+        .method-OPTIONS { background: #9012fe; color: white; }
+        .method-HEAD { background: #9012fe; color: white; }
+        .status-2xx { color: #28a745; font-weight: 600; }
+        .status-3xx { color: #17a2b8; font-weight: 600; }
+        .status-4xx { color: #e8a500; font-weight: 600; }
+        .status-5xx { color: #dc3545; font-weight: 600; }
+        .url-cell { max-width: 500px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .detail-body { background: #1e1e1e; color: #d4d4d4; padding: 12px; border-radius: 4px;
+                       font-family: 'Consolas', 'Monaco', monospace; font-size: 0.8rem;
+                       max-height: 400px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+        .kv-table { font-size: 0.82rem; }
+        .kv-table td:first-child { font-weight: 600; white-space: nowrap; color: #6c757d; width: 200px; }
+        .info-chip { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.78rem; margin-right: 4px; }
+        .chip-duration { background: #e3f2fd; color: #1565c0; }
+        .chip-size { background: #f3e5f5; color: #7b1fa2; }
+        .chip-status { background: #e8f5e9; color: #2e7d32; }
+        .loader { display: inline-block; width: 20px; height: 20px; border: 3px solid #dee2e6;
+                  border-top-color: #667eea; border-radius: 50%; animation: spin 0.6s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="{% url 'dashboard' %}">Mitmproxy 管理平台</a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="{% url 'dashboard' %}"><i class="bi bi-arrow-left"></i> 返回控制台</a>
+                <a class="nav-link" href="{% url 'logout' %}">退出</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid mt-3">
+        <!-- 顶部信息栏 -->
+        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <h5 class="mb-0">
+                <i class="bi bi-list-ul"></i>
+                {{ instance.name }} - 流量分析
+                <span class="badge bg-secondary">端口 {{ instance.proxy_port }}</span>
+            </h5>
+            <div class="d-flex gap-2 flex-wrap">
+                <!-- 过滤 -->
+                <form method="get" class="d-flex gap-1">
+                    <input type="text" name="search" class="form-control form-control-sm" value="{{ search }}" placeholder="搜索 URL..." style="width:180px">
+                    <select name="method" class="form-select form-select-sm" style="width:90px">
+                        <option value="">全部方法</option>
+                        <option value="GET" {% if method_filter == 'GET' %}selected{% endif %}>GET</option>
+                        <option value="POST" {% if method_filter == 'POST' %}selected{% endif %}>POST</option>
+                        <option value="PUT" {% if method_filter == 'PUT' %}selected{% endif %}>PUT</option>
+                        <option value="DELETE" {% if method_filter == 'DELETE' %}selected{% endif %}>DELETE</option>
+                        <option value="PATCH" {% if method_filter == 'PATCH' %}selected{% endif %}>PATCH</option>
+                    </select>
+                    <input type="text" name="status_code" class="form-control form-control-sm" value="{{ status_filter }}" placeholder="状态码" style="width:75px">
+                    <button class="btn btn-outline-primary btn-sm"><i class="bi bi-search"></i></button>
+                    <a href="{% url 'view_flows' instance.id %}" class="btn btn-outline-secondary btn-sm">重置</a>
+                </form>
+
+                <!-- 操作 -->
+                {% if flow_file_exists %}
+                <a href="{% url 'export_flows' instance.id %}" class="btn btn-outline-success btn-sm">
+                    <i class="bi bi-download"></i> 导出 HAR
+                </a>
+                <form method="post" action="{% url 'clear_flows' instance.id %}" class="d-inline"
+                      onsubmit="return confirm('确定清空所有流量数据？')">
+                    {% csrf_token %}
+                    <button class="btn btn-outline-danger btn-sm"><i class="bi bi-trash"></i> 清空</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- 统计 -->
+        <div class="row mb-3">
+            <div class="col-auto">
+                <div class="card" style="width:130px">
+                    <div class="card-body text-center py-2">
+                        <div class="text-muted small">请求数</div>
+                        <div class="fs-5 fw-bold">{{ flows|length }}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-auto">
+                <div class="card" style="width:130px">
+                    <div class="card-body text-center py-2">
+                        <div class="text-muted small">流量大小</div>
+                        <div class="fs-5 fw-bold">{{ flow_size_mb|floatformat:2 }} MB</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 流量表格 -->
+        {% if flows %}
+        <div class="card">
+            <div class="table-responsive" style="max-height: calc(100vh - 260px); overflow-y: auto;">
+                <table class="table table-hover table-sm mb-0 flow-table">
+                    <thead>
+                        <tr>
+                            <th style="width:70px">方法</th>
+                            <th>URL</th>
+                            <th style="width:70px">状态码</th>
+                            <th style="width:140px">Content-Type</th>
+                            <th style="width:70px">大小</th>
+                            <th style="width:30px"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for flow in flows %}
+                        <tr class="flow-row" data-index="{{ flow.index }}" onclick="showDetail({{ flow.index }})">
+                            <td><span class="badge method-badge method-{{ flow.method }}">{{ flow.method }}</span></td>
+                            <td class="url-cell" title="{{ flow.url }}">{{ flow.url }}</td>
+                            <td class="{% if flow.status_code %}status-{% if flow.status_code >= 200 and flow.status_code < 300 %}2xx{% elif flow.status_code >= 300 and flow.status_code < 400 %}3xx{% elif flow.status_code >= 400 and flow.status_code < 500 %}4xx{% elif flow.status_code >= 500 %}5xx{% endif %}{% endif %}">
+                                {{ flow.status_code|default:"-" }}
+                            </td>
+                            <td class="small text-truncate" style="max-width:140px">{{ flow.content_type }}</td>
+                            <td class="small">
+                                {% if flow.size < 1024 %}
+                                    {{ flow.size }} B
+                                {% elif flow.size < 1048576 %}
+                                    {{ flow.size|floatformat:0 }} KB
+                                {% else %}
+                                    {{ flow.size|floatformat:2 }} MB
+                                {% endif %}
+                            </td>
+                            <td><i class="bi bi-chevron-right text-muted small"></i></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% elif flow_file_exists %}
+        <div class="text-center py-5 text-muted">
+            <i class="bi bi-inbox" style="font-size: 2rem;"></i>
+            <p class="mt-2">{% if search or status_filter or method_filter %}没有匹配的流量记录{% else %}暂无流量数据{% endif %}</p>
+        </div>
+        {% else %}
+        <div class="text-center py-5 text-muted">
+            <i class="bi bi-file-earmark-x" style="font-size: 2rem;"></i>
+            <p class="mt-2">流量文件不存在。请先启动实例并产生流量。</p>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- 详情模态框 -->
+    <div class="modal fade" id="detailModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header py-2">
+                    <h6 class="modal-title" id="detailTitle">请求详情</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-0">
+                    <div id="detailLoading" class="text-center py-4">
+                        <div class="loader"></div> 加载中...
+                    </div>
+                    <div id="detailContent" style="display:none">
+                        <!-- 概要信息 -->
+                        <div class="px-3 pt-2 pb-1 border-bottom d-flex gap-2 flex-wrap" id="detailSummary"></div>
+                        <!-- Tab 导航 -->
+                        <ul class="nav nav-tabs px-3 pt-1" id="detailTabs">
+                            <li class="nav-item">
+                                <a class="nav-link active" data-bs-toggle="tab" href="#tab-request">请求</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" data-bs-toggle="tab" href="#tab-response">响应</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" data-bs-toggle="tab" href="#tab-timing">耗时</a>
+                            </li>
+                        </ul>
+                        <div class="tab-content px-3 py-2">
+                            <!-- 请求 Tab -->
+                            <div class="tab-pane active" id="tab-request">
+                                <div class="mb-2">
+                                    <strong>请求行:</strong>
+                                    <code id="reqRequestLine"></code>
+                                </div>
+                                <!-- 请求 Headers -->
+                                <div class="mb-2">
+                                    <strong>请求头</strong>
+                                    <div class="btn-group btn-group-sm float-end">
+                                        <button class="btn btn-outline-secondary btn-sm" onclick="toggleSection('reqHeaders')">展开/折叠</button>
+                                    </div>
+                                    <table class="table table-sm kv-table mb-0 mt-1" id="reqHeaders"></table>
+                                </div>
+                                <!-- 请求 Query -->
+                                <div class="mb-2" id="reqQuerySection" style="display:none">
+                                    <strong>查询参数</strong>
+                                    <table class="table table-sm kv-table mb-0 mt-1" id="reqQuery"></table>
+                                </div>
+                                <!-- 请求 Cookie -->
+                                <div class="mb-2" id="reqCookieSection" style="display:none">
+                                    <strong>Cookie</strong>
+                                    <table class="table table-sm kv-table mb-0 mt-1" id="reqCookies"></table>
+                                </div>
+                                <!-- 请求 Form -->
+                                <div class="mb-2" id="reqFormSection" style="display:none">
+                                    <strong>Form Data</strong>
+                                    <table class="table table-sm kv-table mb-0 mt-1" id="reqForm"></table>
+                                </div>
+                                <!-- 请求 Body -->
+                                <div class="mb-2" id="reqBodySection" style="display:none">
+                                    <strong>请求体</strong>
+                                    <span class="text-muted small" id="reqBodyInfo"></span>
+                                    <div class="btn-group btn-group-sm float-end">
+                                        <button class="btn btn-outline-secondary btn-sm" id="reqBodyFmtBtn" onclick="toggleBodyFormat('req')">格式化</button>
+                                        <button class="btn btn-outline-secondary btn-sm" onclick="copyBody('req')">复制</button>
+                                    </div>
+                                    <div class="detail-body mt-1" id="reqBody"></div>
+                                </div>
+                                <!-- 请求体解密后 (weicai) -->
+                                <div class="mb-2" id="reqBodyDecryptedSection" style="display:none">
+                                    <strong class="text-success"><i class="bi bi-unlock"></i> 请求体解密</strong>
+                                    <span class="badge bg-success small ms-1">MexDin AES-CBC</span>
+                                    <span class="text-muted small" id="reqBodyDecryptedInfo"></span>
+                                    <div class="btn-group btn-group-sm float-end">
+                                        <button class="btn btn-outline-secondary btn-sm" onclick="copyBody('reqDecrypted')">复制</button>
+                                    </div>
+                                    <div class="detail-body mt-1" id="reqBodyDecrypted"></div>
+                                </div>
+                            </div>
+                            <!-- 响应 Tab -->
+                            <div class="tab-pane" id="tab-response">
+                                <div id="noResponse" style="display:none" class="text-muted py-3">无响应数据</div>
+                                <div id="hasResponse">
+                                    <div class="mb-2">
+                                        <strong>状态行:</strong>
+                                        <code id="respStatusLine"></code>
+                                    </div>
+                                    <!-- 响应 Headers -->
+                                    <div class="mb-2">
+                                        <strong>响应头</strong>
+                                        <div class="btn-group btn-group-sm float-end">
+                                            <button class="btn btn-outline-secondary btn-sm" onclick="toggleSection('respHeaders')">展开/折叠</button>
+                                        </div>
+                                        <table class="table table-sm kv-table mb-0 mt-1" id="respHeaders"></table>
+                                    </div>
+                                    <!-- 响应 Cookie -->
+                                    <div class="mb-2" id="respCookieSection" style="display:none">
+                                        <strong>Set-Cookie</strong>
+                                        <table class="table table-sm kv-table mb-0 mt-1" id="respCookies"></table>
+                                    </div>
+                                    <!-- 响应 Body -->
+                                    <div class="mb-2" id="respBodySection" style="display:none">
+                                        <strong>响应体</strong>
+                                        <span class="text-muted small" id="respBodyInfo"></span>
+                                        <div class="btn-group btn-group-sm float-end">
+                                            <button class="btn btn-outline-secondary btn-sm" id="respBodyFmtBtn" onclick="toggleBodyFormat('resp')">格式化</button>
+                                            <button class="btn btn-outline-secondary btn-sm" onclick="copyBody('resp')">复制</button>
+                                        </div>
+                                        <div class="detail-body mt-1" id="respBody"></div>
+                                    </div>
+                                    <!-- 响应体解密后 (weicai) -->
+                                    <div class="mb-2" id="respBodyDecryptedSection" style="display:none">
+                                        <strong class="text-success"><i class="bi bi-unlock"></i> 响应体解密</strong>
+                                        <span class="badge bg-success small ms-1">MexDin AES-CBC</span>
+                                        <span class="text-muted small" id="respBodyDecryptedInfo"></span>
+                                        <div class="btn-group btn-group-sm float-end">
+                                            <button class="btn btn-outline-secondary btn-sm" onclick="copyBody('respDecrypted')">复制</button>
+                                        </div>
+                                        <div class="detail-body mt-1" id="respBodyDecrypted"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <!-- 耗时 Tab -->
+                            <div class="tab-pane" id="tab-timing">
+                                <div id="noTiming" style="display:none" class="text-muted py-3">无耗时数据</div>
+                                <div id="hasTiming">
+                                    <table class="table table-sm">
+                                        <tr><td class="text-muted">总耗时</td><td id="timingTotal" class="fw-bold"></td></tr>
+                                        <tr><td class="text-muted">请求开始</td><td id="timingStart"></td></tr>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    var INSTANCE_ID = {{ instance.id }};
+    var currentDetail = null;
+
+    function showDetail(index) {
+        var modal = new bootstrap.Modal(document.getElementById('detailModal'));
+        document.getElementById('detailLoading').style.display = '';
+        document.getElementById('detailContent').style.display = 'none';
+        document.getElementById('detailTitle').textContent = '请求详情 - 加载中...';
+        modal.show();
+
+        fetch('/instance/' + INSTANCE_ID + '/flows/' + index + '/')
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                currentDetail = data;
+                renderDetail(data);
+            })
+            .catch(function(e) {
+                document.getElementById('detailTitle').textContent = '加载失败';
+                document.getElementById('detailLoading').innerHTML = '<div class="text-danger">加载失败: ' + e.message + '</div>';
+            });
+    }
+
+    function renderDetail(d) {
+        document.getElementById('detailLoading').style.display = 'none';
+        document.getElementById('detailContent').style.display = '';
+        document.getElementById('detailTitle').textContent = d.method + ' ' + d.url;
+
+        // 概要
+        var summary = '';
+        summary += '<span class="info-chip chip-duration"><i class="bi bi-clock"></i> ' + (d.duration_ms || 0) + 'ms</span>';
+        if (d.status_code) {
+            summary += '<span class="info-chip chip-status"><i class="bi bi-check-circle"></i> ' + d.status_code + '</span>';
+        }
+        if (d.request.body_size) {
+            summary += '<span class="info-chip chip-size"><i class="bi bi-file-earmark"></i> 请求 ' + formatSize(d.request.body_size) + '</span>';
+        }
+        if (d.response && d.response.body_size) {
+            summary += '<span class="info-chip chip-size"><i class="bi bi-file-earmark"></i> 响应 ' + formatSize(d.response.body_size) + '</span>';
+        }
+        // 如果是 weicai 域名，显示解密标识
+        if (d.is_weicai) {
+            summary += '<span class="badge bg-success"><i class="bi bi-unlock"></i> 已解密</span>';
+        }
+        document.getElementById('detailSummary').innerHTML = summary;
+
+        // 请求行
+        document.getElementById('reqRequestLine').textContent = d.method + ' ' + d.url + ' ' + d.request.http_version;
+
+        // 请求头
+        renderKvTable('reqHeaders', d.request.headers);
+        // 请求 Query
+        renderKvSection('reqQuerySection', 'reqQuery', d.request.query_params);
+        // 请求 Cookie
+        renderKvSection('reqCookieSection', 'reqCookies', d.request.cookies);
+        // 请求 Form
+        renderKvSection('reqFormSection', 'reqForm', d.request.form_data);
+        // 请求 Body
+        renderBody('req', d.request.body, d.request.body_size, d.request.content_type);
+
+        // 请求体解密后 (weicai)
+        renderDecryptedBody('req', d.request.body_decrypted, d.is_weicai);
+
+        // 响应
+        if (d.response) {
+            document.getElementById('noResponse').style.display = 'none';
+            document.getElementById('hasResponse').style.display = '';
+            document.getElementById('respStatusLine').textContent =
+                d.response.http_version + ' ' + d.response.status_code + ' ' + (d.response.reason || '');
+            renderKvTable('respHeaders', d.response.headers);
+            renderKvSection('respCookieSection', 'respCookies', d.response.cookies);
+            renderBody('resp', d.response.body, d.response.body_size, d.response.content_type);
+
+            // 响应体解密后 (weicai)
+            renderDecryptedBody('resp', d.response.body_decrypted, d.is_weicai);
+        } else {
+            document.getElementById('noResponse').style.display = '';
+            document.getElementById('hasResponse').style.display = 'none';
+            document.getElementById('respBodyDecryptedSection').style.display = 'none';
+        }
+
+        // 耗时
+        if (d.duration_ms !== undefined && d.duration_ms !== null) {
+            document.getElementById('noTiming').style.display = 'none';
+            document.getElementById('hasTiming').style.display = '';
+            document.getElementById('timingTotal').textContent = d.duration_ms + ' ms';
+            document.getElementById('timingStart').textContent = d.timestamp_start || '-';
+        } else {
+            document.getElementById('noTiming').style.display = '';
+            document.getElementById('hasTiming').style.display = 'none';
+        }
+    }
+
+    function renderKvTable(tableId, obj) {
+        var el = document.getElementById(tableId);
+        if (!obj || Object.keys(obj).length === 0) {
+            el.innerHTML = '<tr><td colspan="2" class="text-muted">无数据</td></tr>';
+            return;
+        }
+        var html = '';
+        for (var k in obj) {
+            html += '<tr><td>' + escapeHtml(k) + '</td><td>' + escapeHtml(String(obj[k])) + '</td></tr>';
+        }
+        el.innerHTML = html;
+    }
+
+    function renderKvSection(sectionId, tableId, obj) {
+        var section = document.getElementById(sectionId);
+        if (!obj || Object.keys(obj).length === 0) {
+            section.style.display = 'none';
+            return;
+        }
+        section.style.display = '';
+        renderKvTable(tableId, obj);
+    }
+
+    function renderBody(prefix, body, size, contentType) {
+        var section = document.getElementById(prefix + 'BodySection');
+        var el = document.getElementById(prefix + 'Body');
+        var info = document.getElementById(prefix + 'BodyInfo');
+        var fmtBtn = document.getElementById(prefix + 'BodyFmtBtn');
+
+        if (!body) {
+            section.style.display = 'none';
+            return;
+        }
+        section.style.display = '';
+        info.textContent = '(' + formatSize(size) + (contentType ? ', ' + contentType : '') + ')';
+        el.textContent = body;
+
+        // 格式化按钮状态
+        if (contentType && contentType.indexOf('json') !== -1) {
+            fmtBtn.style.display = '';
+            fmtBtn.textContent = '原始';
+        } else {
+            fmtBtn.style.display = 'none';
+        }
+    }
+
+    function renderDecryptedBody(prefix, decryptedBody, isWeicai) {
+        var section = document.getElementById(prefix + 'BodyDecryptedSection');
+        var el = document.getElementById(prefix + 'BodyDecrypted');
+        var info = document.getElementById(prefix + 'BodyDecryptedInfo');
+
+        if (!isWeicai || !decryptedBody) {
+            section.style.display = 'none';
+            return;
+        }
+        section.style.display = '';
+        info.textContent = '(' + formatSize(decryptedBody.length) + ')';
+        el.textContent = decryptedBody;
+    }
+
+    function toggleBodyFormat(prefix) {
+        var el = document.getElementById(prefix + 'Body');
+        var btn = document.getElementById(prefix + 'BodyFmtBtn');
+        var d = currentDetail;
+        var key = prefix === 'req' ? 'request' : 'response';
+        if (!d || !d[key]) return;
+
+        if (btn.textContent === '格式化') {
+            el.textContent = d[key].body || '';
+            btn.textContent = '原始';
+        } else {
+            el.textContent = d[key].body_raw || '';
+            btn.textContent = '格式化';
+        }
+    }
+
+    function copyBody(prefix) {
+        // 支持复制原始/解密后的 body
+        var elId = prefix + 'Body';
+        if (prefix === 'reqDecrypted' || prefix === 'respDecrypted') {
+            elId = prefix + 'Decrypted';
+        }
+        var el = document.getElementById(elId);
+        navigator.clipboard.writeText(el.textContent).then(function() {
+            // 简短反馈
+        });
+    }
+
+    function toggleSection(tableId) {
+        var el = document.getElementById(tableId);
+        el.style.display = el.style.display === 'none' ? '' : 'none';
+    }
+
+    function formatSize(bytes) {
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / 1048576).toFixed(2) + ' MB';
+    }
+
+    function escapeHtml(s) {
+        var d = document.createElement('div');
+        d.textContent = s;
+        return d.innerHTML;
+    }
+    </script>
+</body>
+</html>

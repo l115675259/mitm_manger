@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>证书安装指南 - Mitmproxy 管理平台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .step-card { background: #f8f9fa; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
+        .step-number { background: #667eea; color: white; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+        .proxy-info { background: #e8f4fd; border-radius: 8px; padding: 15px; margin-bottom: 20px; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container">
+            <a class="navbar-brand" href="{% url 'dashboard' %}">Mitmproxy 管理平台</a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="{% url 'dashboard' %}">返回控制台</a>
+                <a class="nav-link" href="{% url 'logout' %}">退出</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        <h2>HTTPS 证书安装指南</h2>
+        <p class="text-muted">首次使用需要安装 mitmproxy 的 CA 证书才能抓取 HTTPS 流量</p>
+
+        {% if error %}
+        <div class="alert alert-warning">{{ error }}</div>
+        {% endif %}
+
+        {% if instance %}
+        <div class="proxy-info">
+            <h5>代理配置信息</h5>
+            <p><strong>代理地址:</strong> <code>{{ server_ip }}:{{ instance.proxy_port }}</code></p>
+            {% if instance.mitm_token %}
+            <p><strong>认证密码:</strong> <code>{{ instance.mitm_token }}</code></p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <div class="step-card">
+            <h4><span class="step-number">1</span> 下载证书</h4>
+            <p>点击下方按钮下载 mitmproxy CA 证书：</p>
+            <a href="{% url 'download_certificate' %}" class="btn btn-primary">下载证书 (mitmproxy-ca-cert.pem)</a>
+            <p class="text-muted mt-2">提示：需要先启动一次代理实例以生成证书</p>
+        </div>
+
+        <div class="step-card">
+            <h4><span class="step-number">2</span> Windows 安装</h4>
+            <ol>
+                <li>双击下载的证书文件</li>
+                <li>选择「安装证书」</li>
+                <li>选择「本地计算机」→ 下一步</li>
+                <li>选择「将所有的证书都放入下列存储」</li>
+                <li>点击浏览，选择「受信任的根证书颁发机构」</li>
+                <li>完成安装</li>
+            </ol>
+        </div>
+
+        <div class="step-card">
+            <h4><span class="step-number">3</span> macOS 安装</h4>
+            <ol>
+                <li>双击证书文件，添加到「钥匙串」</li>
+                <li>选择「登录」钥匙串</li>
+                <li>打开「钥匙串访问」应用</li>
+                <li>找到 mitmproxy 证书，双击</li>
+                <li>将「信任」设置为「始终信任」</li>
+            </ol>
+        </div>
+
+        <div class="step-card">
+            <h4><span class="step-number">4</span> iOS 安装</h4>
+            <ol>
+                <li>在 Safari 中访问 <code>mitm.it</code></li>
+                <li>点击 Apple 图标下载证书</li>
+                <li>打开「设置」→「已下载描述文件」→ 安装</li>
+                <li>打开「设置」→「通用」→「关于本机」→「证书信任设置」</li>
+                <li>启用 mitmproxy 证书的完全信任</li>
+            </ol>
+        </div>
+
+        <div class="step-card">
+            <h4><span class="step-number">5</span> Android 安装</h4>
+            <ol>
+                <li>在浏览器中访问 <code>mitm.it</code></li>
+                <li>点击 Android 图标下载证书</li>
+                <li>打开「设置」→「安全」→「加密与凭据」→「安装证书」</li>
+                <li>选择「CA 证书」，选择下载的文件</li>
+            </ol>
+            <p class="text-warning">注意：Android 7+ 需要额外配置应用才能使用用户证书</p>
+        </div>
+
+        <div class="alert alert-success">
+            <h5>验证证书是否生效</h5>
+            <p>配置代理后，访问 <a href="https://mitm.it" target="_blank">https://mitm.it</a></p>
+            <p>如果看到 mitmproxy 的标志页面，说明证书已正确安装。</p>
+        </div>
+    </div>
+</body>
+</html>

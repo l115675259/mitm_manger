@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.so
+
+# Django
+*.log
+db.sqlite3
+staticfiles/
+media/
+
+# Environment
+.env
+.venv
+venv/
+ENV/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Flows (keep directory structure)
+flows/*.mitm
+flows/*.har
+
+# Throttle configs
+throttle_configs/
+
+# Per-instance mitmproxy config
+.mitmproxy_conf/
+
+# Logs
+logs/*.log
+
+# OS
+.DS_Store
+Thumbs.db

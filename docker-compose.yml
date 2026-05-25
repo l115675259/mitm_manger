@@ -1,0 +1,49 @@
+version: '3.8'
+
+services:
+  mitm-manager:
+    build: .
+    container_name: mitm-manager
+    ports:
+      - "8000:8000"
+      - "8001:8001"
+      - "8002:8002"
+      - "8003:8003"
+      - "8004:8004"
+      - "8005:8005"
+      - "8006:8006"
+      - "8007:8007"
+      - "8008:8008"
+      - "8009:8009"
+      - "8010:8010"
+      - "8011:8011"
+      - "8012:8012"
+      - "8013:8013"
+      - "8014:8014"
+      - "8015:8015"
+      - "8016:8016"
+      - "8017:8017"
+      - "8018:8018"
+      - "8019:8019"
+      - "8020:8020"
+    volumes:
+      - ./flows:/app/flows
+      - ./logs:/app/logs
+      - mitm-certs:/root/.mitmproxy
+      - ./db.sqlite3:/app/db.sqlite3
+    environment:
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:-change-this-in-production}
+      - DEBUG=${DEBUG:-False}
+      - FLOW_RETENTION_DAYS=${FLOW_RETENTION_DAYS:-7}
+      - FLOW_MAX_SIZE_MB=${FLOW_MAX_SIZE_MB:-100}
+      - BASE_PROXY_PORT=${BASE_PROXY_PORT:-8001}
+    restart: unless-stopped
+    networks:
+      - mitm-network
+
+volumes:
+  mitm-certs:
+
+networks:
+  mitm-network:
+    driver: bridge
